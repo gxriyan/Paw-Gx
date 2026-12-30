@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>টুনটুন — পোষা মুখ</title>
+<style>
+  :root {
+    box-sizing: border-box;
+    color-scheme: light;
+    --bg: #fff6e9;
+    --fg: #2b2440;
+    --card: #ffffff;
+    --accent: #9b7bff;
+    --pink: #ff5d7a;
+    padding: env(safe-area-inset-top, 0) 0 env(safe-area-inset-bottom, 0);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme=light]) {
+      color-scheme: dark;
+      --bg: #181526;
+      --fg: #f4efff;
+      --card: #282340;
+    }
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, sans-serif;
+    text-align: center;
+    padding: 12px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  h2 { margin: 6px 0; font-size: 1.3rem; }
+  svg {
+    width: 100%;
+    max-width: 360px;
+    touch-action: none;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    filter: drop-shadow(0 4px 10px rgba(155, 123, 255, 0.16));
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin: 10px 0;
+  }
+  button {
+    background: var(--card);
+    color: var(--fg);
+    border: 1px solid #8884;
+    border-radius: 20px;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 0.9rem;
+    cursor: pointer;
+    transition: transform 0.1s;
+  }
+  button:active { transform: scale(0.95); }
+  #list {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    max-width: 480px;
+    margin: 0 auto 24px;
+  }
+  #list button { padding: 6px 11px; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<h2 id="name">স্বাভাবিক</h2>
+<svg id="face" viewBox="0 0 200 170"></svg>
+<div class="controls">
+  <button id="shake">ঝাঁকাও</button>
+  <button id="flip">উল্টাও</button>
+  <button id="lift">হাতে তোলো</button>
+  <button id="sensor">সেন্সর চালু</button>
+  <button id="sndBtn">🔊 শব্দ: চালু</button>
+</div>
+<h3>৩৬টি অনুভূতি</h3>
+<div id="list"></div>
+
+<script>
+// ৩৬টি অনুভূতি: নাম, চোখ, মুখ, ভ্রু (ঢাল), বাড়তি চিহ্ন
+const E = `স্বাভাবিক,o,s,0,
+খুশি,^,s,0,
+খুব খুশি,^,D,0,
+হাসি,>,D,0,
+উত্তেজিত,*,D,0,✨
+প্রেমে পড়া,h,s,0,💕
+গর্বিত,-,s,-4,⭐
+শান্ত,-,s,0,
+দুষ্টু,o,w,8,
+চোখ টিপ,;,w,0,
+লাজুক,^,w,-6,🌸
+কৃতজ্ঞ,^,s,-6,🙏
+দুঃখী,o,f,-9,
+কান্না,-,f,-9,💧
+অভিমান,.,f,8,
+রাগ,o,f,12,💢
+বিরক্ত,_,l,7,
+হতাশ,_,f,-6,
+অবাক,O,O,-5,❗
+চমকানো,O,D,-8,⚡
+ভয়,.,z,-10,
+চিন্তিত,o,l,-8,
+দুশ্চিন্তা,.,z,-8,💦
+বিভ্রান্ত,q,z,5,❓
+সন্দেহ,_,l,10,
+কৌতূহল,q,o,-4,🔍
+মনোযোগী,o,l,6,
+একঘেয়ে,_,l,0,
+ক্লান্ত,_,f,-4,
+ঝিমানো,_,o,0,z
+ঘুম,-,o,0,💤
+হাই তোলা,-,O,-3,
+মাথা ঘোরা,@,z,0,💫
+অসুস্থ,x,z,-7,🤒
+ক্ষুধার্ত,o,D,-4,🍪
+স্বস্তি,^,o,-3,`.split('\n').map(r => r.split(','));
+
+const $ = id => document.getElementById(id);
+const S = 'stroke="currentColor" stroke-width="6" fill="none" stroke-linecap="round"';
+const two = n => String(n).padStart(2, '0');
+const mmss = s => two(s / 60 | 0) + ':' + two(s % 60);
+const pick = a => a[Math.random() * a.length | 0];
+const txt = (t, x, y, z = 16, a = '', col = 'currentColor') =>
+  `<text x="${x}" y="${y}" font-size="${z}" text-anchor="middle" fill="${col}" ${a ? `data-a="${a}" style="cursor:pointer"` : ''}>${t}</text>`;
+
+// ওয়েব অডিও সাউন্ড ইঞ্জিন
+let soundOn = true, actx = null;
+function tone(f, d = 0.08, type = 'sine', v = 0.12) {
+  if (!soundOn) return;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(v, actx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + d);
+    o.connect(g); g.connect(actx.destination);
+    o.start(); o.stop(actx.currentTime + d);
+  } catch (e) {}
+}
+const sfx = {
+  tap: () => tone(520, 0.06, 'sine'),
+  happy: () => { tone(523, 0.08); setTimeout(() => tone(659, 0.12), 80); },
+  alert: () => { tone(880, 0.12, 'triangle'); setTimeout(() => tone(660, 0.16, 'triangle'), 130); },
+  hit: () => tone(240, 0.08, 'square', 0.08),
+  eat: () => tone(740, 0.07, 'sine')
+};
+
+// মুখের স্টেট
+let cur = 0, blink = false, look = 0, timer, idle, mood = 0;
+try { mood = +localStorage.getItem('mood') || 0; } catch (e) {}
+
+function eye(t, x, left) {
+  if (blink && 'oO.q*'.includes(t)) t = '-';
+  if (t == ';') t = left ? 'o' : '^';
+  const y = 70, c = x + look;
+  const p = d => `<path d="${d}" ${S}/>`;
+  const r = n => `<circle cx="${c}" cy="${y}" r="${n}" fill="currentColor"/>`;
+  if (t == 'o') return r(12);
+  if (t == 'O') return r(17);
+  if (t == '.') return r(6);
+  if (t == 'q') return r(left ? 8 : 15);
+  if (t == '^') return p(`M${c - 13} ${y + 5}q13-20 26 0`);
+  if (t == '-') return p(`M${c - 13} ${y}q13 8 26 0`);
+  if (t == '_') return p(`M${c - 13} ${y}h26`) + `<path d="M${c - 10} ${y}a10 10 0 0 0 20 0" fill="currentColor"/>`;
+  if (t == '>') return p(left ? `M${c - 9} ${y - 10}l18 10-18 10` : `M${c + 9} ${y - 10}l-18 10 18 10`);
+  if (t == 'x') return p(`M${c - 9} ${y - 9}l18 18m0-18l-18 18`);
+  if (t == '@') return p(`M${c} ${y}a3 3 0 0 1 6 0a8 8 0 0 1-16 0a12 12 0 0 1 24 0`);
+  return `<text x="${c}" y="${y + 12}" font-size="34" text-anchor="middle" fill="#ff5d7a">${t == 'h' ? '♥' : '★'}</text>`;
+}
+const M = {
+  s: 'M75 115q25 22 50 0', f: 'M75 128q25-22 50 0', l: 'M80 120h40',
+  w: 'M75 118q12 14 25 0q13 14 25 0', z: 'M70 120l12-8 12 8 12-8 12 8 12-8',
+  D: 'M70 110h60q-30 45-60 0z', o: 'M92 120a8 8 0 1 0 16 0a8 8 0 1 0-16 0',
+  O: 'M85 122a15 18 0 1 0 30 0a15 18 0 1 0-30 0'
+};
+
+// অ্যাপ স্টেট
+let app = '', page = 0, out = '', mins = 5, end = 0, t0 = 0, sw = 0;
+let score = 0, dx = 100, dy = 100, by = 85, vy = 0, px = 200, gap = 60, over = true, t1 = 0;
+let wx = 'লোড হচ্ছে...', bpm = 80, metroId = 0, beatOn = false;
+let focEnd = 0, focMode = 'কাজ', bat = '...', lvlX = 0, lvlY = 0, standEnd = 0;
+
+// অ্যালার্ম স্টেট
+let alH = 7, alM = 0, alOn = false, alRinging = false;
+try {
+  const savedAl = JSON.parse(localStorage.getItem('tuntun_alarm'));
+  if (savedAl) { alH = savedAl.h; alM = savedAl.m; alOn = savedAl.on; }
+} catch (e) {}
+
+// স্লিপ ট্র্যাক স্টেট
+let sleepStart = 0, lastSleep = 'নেই';
+let slpMode = 'auto', slpDay = 'নেই', slpNight = 'নেই';
+try {
+  sleepStart = +localStorage.getItem('tuntun_sleep_start') || 0;
+  lastSleep = localStorage.getItem('tuntun_last_sleep') || 'নেই';
+  slpDay = localStorage.getItem('tuntun_sleep_day') || 'নেই';
+  slpNight = localStorage.getItem('tuntun_sleep_night') || 'নেই';
+} catch (e) {}
+
+// স্টাডি টাইমার স্টেট
+let stMins = 30, stEnd = 0, stMode = 'ম্যানুয়াল', stTotal = 0;
+try { stTotal = +localStorage.getItem('tuntun_study_total') || 0; } catch (e) {}
+
+// স্নেক ও ব্রিকস গেম স্টেট
+let snk = [{ x: 8, y: 6 }], sdx = 1, sdy = 0, sfood = { x: 12, y: 6 }, snkTick = 0;
+let brPad = 80, brX = 100, brY = 120, brVx = 2.2, brVy = -2.2, bricks = [];
+
+const MENU = [
+  ['snake', '🐍 স্নেক'], ['bricks', '🧱 ব্রিকস'], ['flap', '🐦 উড়ান'], ['catch', '🎯 ধরো'],
+  ['clock', '🕒 ঘড়ি'], ['timer', '⏳ টাইমার'], ['watch', '⏱️ স্টপওয়াচ'], ['date', '📅 তারিখ'],
+  ['alarm', '⏰ অ্যালার্ম'], ['sleep', '🌙 ঘুম'], ['study', '📚 স্টাডি'],
+  ['pray', '🕌 নামাজ'], ['weather', '🌤️ আবহাওয়া'], ['focus', '🧠 ফোকাস'], ['stand', '🧍 দাঁড়ান'],
+  ['breath', '🌬️ শ্বাস'], ['metro', '🎵 মেট্রোনোম'], ['level', '⚖️ লেভেল'], ['battery', '🔋 ব্যাটারি'],
+  ['dice', '🎲 ছক্কা'], ['coin', '🪙 কয়েন']
+];
+
+function resetSnake() {
+  snk = [{ x: 8, y: 6 }, { x: 7, y: 6 }]; sdx = 1; sdy = 0; score = 0; over = false;
+  sfood = { x: 2 + Math.random() * 14 | 0, y: 3 + Math.random() * 8 | 0 };
+}
+function resetBricks() {
+  brPad = 80; brX = 100; brY = 120; brVx = 2.2; brVy = -2.2; score = 0; over = false; bricks = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) bricks.push({ x: 22 + c * 27, y: 38 + r * 14, alive: true });
+}
+
+function prayers() {
+  const R = Math.PI / 180, sin = x => Math.sin(x * R), cos = x => Math.cos(x * R);
+  const n = Math.floor(Date.now() / 864e5 + 0.25) - 10957.25;
+  const g = 357.529 + 0.98560028 * n, q = 280.459 + 0.98564736 * n;
+  const L = q + 1.915 * sin(g) + 0.02 * sin(2 * g), e = 23.439 - 36e-8 * n;
+  const dec = Math.asin(sin(e) * sin(L)) / R;
+  let eq = ((q - Math.atan2(cos(e) * sin(L), cos(L)) / R) % 360 + 540) % 360 - 180;
+  const lat = 23.81, noon = 18 - 90.41 / 15 - eq / 15;
+  const T = a => Math.acos((sin(a) - sin(lat) * sin(dec)) / (cos(lat) * cos(dec))) / R / 15;
+  const asr = Math.atan(1 / (2 + Math.tan(Math.abs(lat - dec) * R))) / R;
+  return [['ফজর', noon - T(-18)], ['সূর্যোদয়', noon - T(-0.833)], ['যোহর', noon + 0.05], ['আসর', noon + T(asr)], ['মাগরিব', noon + T(-0.833)], ['ইশা', noon - (-T(-18))]]
+    .map(([k, h]) => { const m = Math.round(h * 60); return k + ' ' + (m / 60 % 12 | 0 || 12) + ':' + two(m % 60); });
+}
+
+function draw() {
+  if (!app) {
+    const [n, e, m, b, x] = E[cur], s = +b;
+    $('name').textContent = n;
+    $('face').innerHTML =
+      `<rect x="5" y="5" width="190" height="160" rx="60" style="fill:var(--card)" stroke="#9b7bff" stroke-width="6"/>` +
+      eye(e, 62, true) + eye(e, 138, false) +
+      (s ? `<path d="M48 ${45 - s / 2}l28 ${s}M124 ${45 + s / 2}l28 ${-s}" ${S}/>` : '') +
+      `<path d="${M[m]}" ${S}/><text x="165" y="40" font-size="24" fill="currentColor">${x || ''}</text>`;
+    return;
+  }
+  $('name').textContent = '';
+  let h = `<rect x="5" y="5" width="190" height="160" rx="60" style="fill:var(--card)" stroke="#9b7bff" stroke-width="6"/>` +
+    txt('✕', 165, 38, 20, 'back');
+  // যেকোনো অ্যাপের ভেতরে নিচে বাম পাশে ব্যাক বাটন (←)
+  if (app != 'menu') {
+    h += `<circle cx="38" cy="138" r="14" fill="rgba(155,123,255,0.18)" data-a="toMenu"/>` +
+      txt('←', 38, 144, 18, 'toMenu', '#9b7bff');
+  }
+  const d = new Date();
+  if (app == 'menu') {
+    const items = MENU.slice(page * 6, page * 6 + 6);
+    h += items.map(([k, n], i) => txt(n, i % 2 ? 138 : 62, 62 + (i / 2 | 0) * 30, 14, k)).join('');
+    if (page > 0) h += txt('◀', 45, 148, 18, 'prev');
+    if ((page + 1) * 6 < MENU.length) h += txt('▶', 155, 148, 18, 'next');
+    h += txt((page + 1) + '/' + Math.ceil(MENU.length / 6), 100, 148, 12);
+  }
+  else if (app == 'clock') h += txt(d.toLocaleTimeString('bn-BD'), 100, 95, 26);
+  else if (app == 'alarm') {
+    h += txt('⏰ অ্যালার্ম', 100, 42, 13);
+    h += txt(two(alH) + ' : ' + two(alM), 100, 82, 28);
+    h += txt('−', 60, 108, 22, 'alHm') + txt('ঘণ্টা', 100, 105, 10) + txt('+', 140, 108, 22, 'alHp');
+    h += txt('−', 60, 128, 22, 'alMm') + txt('মিনিট', 100, 125, 10) + txt('+', 140, 128, 22, 'alMp');
+    h += txt(alRinging ? '🔕 বন্ধ করুন' : (alOn ? 'চালু ✓' : 'বন্ধ'), 100, 150, 14, alRinging ? 'alStop' : 'alToggle', alRinging ? '#ff5d7a' : 'currentColor');
+  }
+  else if (app == 'sleep') {
+    h += txt('🌙 ঘুমের হিসাব', 100, 38, 13);
+    if (slpMode == 'auto') {
+      if (sleepStart) {
+        const minsSlept = Math.max(0, Math.floor((Date.now() - sleepStart) / 60000));
+        h += txt('ঘুমাচ্ছে...', 100, 68, 15, '', '#9b7bff');
+        h += txt(Math.floor(minsSlept / 60) + ' ঘণ্টা ' + (minsSlept % 60) + ' মি.', 100, 94, 18);
+        h += txt('☀️ জেগে গেছি', 100, 124, 15, 'slpToggle', '#ff5d7a');
+      } else {
+        h += txt('শেষ: ' + lastSleep, 100, 65, 13);
+        h += txt('দিন: ' + slpDay, 100, 86, 11, '', '#9b7bff');
+        h += txt('রাত: ' + slpNight, 100, 102, 11, '', '#9b7bff');
+        h += txt('😴 ঘুমাতে যাচ্ছি', 100, 126, 14, 'slpToggle', '#9b7bff');
+      }
+      h += txt('✏️ ম্যানুয়াল যোগ', 100, 150, 12, 'slpManual', '#ff5d7a');
+    } else {
+      h += txt('কখন ঘুমিয়েছিলেন?', 100, 65, 12);
+      h += txt('☀️ দিনের ঘুম যোগ', 100, 92, 13, 'slpAddDay', '#9b7bff');
+      h += txt('🌙 রাতের ঘুম যোগ', 100, 120, 13, 'slpAddNight', '#9b7bff');
+      h += txt('ফিরে যাও', 100, 148, 12, 'slpAuto');
+    }
+  }
+  else if (app == 'study') {
+    h += txt('📚 স্টাডি (' + stMode + ')', 100, 38, 12);
+    h += txt('মোট: ' + stTotal + ' মি.', 100, 56, 10, '', '#9b7bff');
+    h += txt(stEnd ? mmss(Math.max(0, Math.round((stEnd - Date.now()) / 1000))) : stMins + ' মিনিট', 100, 90, 26);
+    if (!stEnd) h += txt('−', 52, 118, 26, 'stLess') + txt('+', 148, 118, 24, 'stMore');
+    h += txt(stEnd ? 'বন্ধ' : 'শুরু', 72, 146, 14, 'stGo', stEnd ? '#ff5d7a' : 'currentColor');
+    h += txt('🍅 ২৫মি.', 132, 146, 13, 'stPomo', '#ff5d7a');
+  }
+  else if (app == 'date') h += txt(d.toLocaleDateString('bn-BD', { weekday: 'long' }), 100, 70) + txt(d.toLocaleDateString('bn-BD', { dateStyle: 'long' }), 100, 97, 17) + txt('হিজরি (আনুমানিক)', 100, 122, 11) + txt(d.toLocaleDateString('bn-BD-u-ca-islamic', { day: 'numeric', month: 'long', year: 'numeric' }), 100, 140, 13);
+  else if (app == 'timer') h += txt(end ? mmss(Math.max(0, Math.round((end - Date.now()) / 1000))) : mins + ' মিনিট', 100, 85, 28) + (end ? '' : txt('−', 55, 125, 34, 'less') + txt('+', 145, 125, 30, 'more')) + txt(end ? 'বন্ধ' : 'শুরু', 100, 125, 20, 'go');
+  else if (app == 'watch') h += txt(((sw ? Date.now() - t0 : +out || 0) / 1000).toFixed(1), 100, 90, 34) + txt(sw ? 'থামাও' : 'শুরু', 100, 130, 20, 'run');
+  else if (app == 'dice' || app == 'coin') h += txt(out, 100, 95, 40) + txt('আবার', 100, 135, 18, app);
+  else if (app == 'pray') h += prayers().map((t, i) => txt(t, 100, 52 + i * 17, 13)).join('') + txt('ঢাকা, আনুমানিক', 100, 158, 9);
+  else if (app == 'weather') h += txt('🌤️', 100, 68, 36) + txt(wx, 100, 112, 16) + txt('আবার', 100, 142, 14, 'wx');
+  else if (app == 'focus') h += txt(focMode, 100, 55, 14) + txt(focEnd ? mmss(Math.max(0, Math.round((focEnd - Date.now()) / 1000))) : '২৫:০০', 100, 95, 30) + txt(focEnd ? 'বন্ধ' : 'শুরু', 100, 135, 18, 'foc');
+  else if (app == 'stand') h += txt('উঠে দাঁড়ান (৩০ মি.)', 100, 60, 14) + txt(standEnd ? mmss(Math.max(0, Math.round((standEnd - Date.now()) / 1000))) : '৩০:০০', 100, 98, 28) + txt(standEnd ? 'বন্ধ' : 'শুরু', 100, 135, 18, 'stnd');
+  else if (app == 'metro') h += `<circle cx="100" cy="58" r="${beatOn ? 14 : 9}" fill="${beatOn ? '#ff5d7a' : '#9b7bff'}"/>` + txt(bpm + ' BPM', 100, 98, 22) + txt('−', 55, 130, 28, 'bpmL') + txt(metroId ? 'থামাও' : 'শুরু', 100, 130, 18, 'bpmT') + txt('+', 145, 130, 26, 'bpmM');
+  else if (app == 'level') h += `<circle cx="100" cy="88" r="40" fill="none" stroke="#9b7bff" stroke-width="3"/><circle cx="${100 + lvlX}" cy="${88 + lvlY}" r="12" fill="#ff5d7a"/>` + txt('সেন্সর চালু করুন', 100, 150, 11);
+  else if (app == 'battery') h += txt('🔋', 100, 72, 34) + txt(bat, 100, 118, 22);
+  else if (app == 'breath') {
+    const s = (Date.now() - t1) / 1000 % 16, p = s / 4 | 0, r = p == 0 ? 15 + s * 8 : p == 1 ? 47 : p == 2 ? 47 - (s - 8) * 8 : 15;
+    h += `<circle cx="100" cy="80" r="${r}" fill="#9b7bff" opacity=".5"/>` + txt(['শ্বাস নাও', 'ধরে রাখো', 'ছাড়ো', 'থামো'][p], 100, 150, 18);
+  }
+  else if (app == 'catch') h += txt('স্কোর ' + score, 100, 30, 14) + `<circle cx="${dx}" cy="${dy}" r="18" fill="#ff5d7a" data-a="hit"/>`;
+  else if (app == 'flap') {
+    h += txt('স্কোর ' + score, 100, 26, 14) +
+      `<circle cx="55" cy="${by}" r="9" fill="#ff5d7a"/><path d="M${px} 10V${gap - 30}M${px} ${gap + 40}V160" stroke="#9b7bff" stroke-width="16"/>` +
+      `<rect x="5" y="5" width="190" height="160" fill="transparent" data-a="tap"/>` +
+      txt(over ? 'চাপ দিয়ে শুরু' : '', 100, 145, 14, 'tap') +
+      txt('✕', 165, 38, 20, 'back') + txt('←', 38, 144, 18, 'toMenu', '#9b7bff');
+  }
+  else if (app == 'snake') {
+    h += txt('স্কোর ' + score, 100, 24, 13);
+    h += `<rect x="20" y="30" width="160" height="110" rx="8" fill="none" stroke="#9b7bff" stroke-width="2"/>`;
+    h += snk.map((s, i) => `<rect x="${20 + s.x * 10}" y="${30 + s.y * 10}" width="9" height="9" rx="2" fill="${i ? '#9b7bff' : '#ff5d7a'}"/>`).join('');
+    h += `<circle cx="${25 + sfood.x * 10}" cy="${35 + sfood.y * 10}" r="4.5" fill="#2ecc71"/>`;
+    if (over) h += txt('গেম ওভার! ট্যাপ করো', 100, 90, 14, 'snkRst', '#ff5d7a');
+    else h += txt('◀', 76, 156, 16, 'sL') + txt('▲', 100, 152, 14, 'sU') + txt('▼', 122, 156, 14, 'sD') + txt('▶', 146, 156, 16, 'sR');
+  }
+  else if (app == 'bricks') {
+    h += txt('স্কোর ' + score, 100, 24, 13);
+    h += bricks.filter(b => b.alive).map(b => `<rect x="${b.x}" y="${b.y}" width="24" height="10" rx="2" fill="#9b7bff"/>`).join('');
+    h += `<circle cx="${brX}" cy="${brY}" r="5" fill="#ff5d7a"/>`;
+    h += `<rect x="${brPad}" y="136" width="40" height="7" rx="3" fill="currentColor"/>`;
+    if (over) h += txt('গেম ওভার! ট্যাপ করো', 100, 96, 14, 'brkRst', '#ff5d7a');
+    else h += txt('◀', 75, 158, 18, 'bL') + txt('▶', 135, 158, 18, 'bR');
+  }
+  $('face').innerHTML = h;
+}
+
+function show(n, ms) { cur = E.findIndex(r => r[0] == n); draw(); clearTimeout(timer); if (ms) timer = setTimeout(rest, ms); }
+function rest() { show(mood > 2 ? 'খুশি' : mood < -2 ? 'অভিমান' : 'স্বাভাবিক'); }
+function feel(d) { mood = Math.max(-6, Math.min(6, mood + d)); try { localStorage.setItem('mood', mood); } catch (e) {} }
+function wake() { clearTimeout(idle); idle = setTimeout(() => { show('ঝিমানো'); idle = setTimeout(() => show('ঘুম'), 8000); }, 20000); }
+function react(n, d) { wake(); feel(d); show(n, 2500); sfx.tap(); navigator.vibrate && navigator.vibrate(40); }
+function stopMetro() { if (metroId) { clearInterval(metroId); metroId = 0; beatOn = false; } }
+function saveAlarm() { try { localStorage.setItem('tuntun_alarm', JSON.stringify({ h: alH, m: alM, on: alOn })); } catch (e) {} }
+function startMetro() {
+  stopMetro();
+  metroId = setInterval(() => { beatOn = true; tone(900, 0.04, 'triangle', 0.08); draw(); setTimeout(() => { beatOn = false; if (app == 'metro') draw(); }, 100); }, 60000 / bpm);
+}
+
+let hold = 0, shakes = 0, last = 0, hit = 0;
+$('face').oncontextmenu = e => e.preventDefault();
+$('face').onpointerup = () => { if (hold) { clearTimeout(hold); hold = 0; react(pick(['অবাক', 'খুশি', 'হাসি', 'সন্দেহ', 'চোখ টিপ']), 1); } };
+$('face').onpointercancel = $('face').onpointerleave = () => { clearTimeout(hold); hold = 0; };
+$('face').onpointerdown = ev => {
+  wake(); const a = ev.target.dataset.a;
+  if (!a) { if (!app) hold = setTimeout(() => { hold = 0; app = 'menu'; page = 0; sfx.happy(); navigator.vibrate && navigator.vibrate(60); draw(); }, 3000); return; }
+  sfx.tap();
+  if (a == 'back') { stopMetro(); app = ''; return rest(); }
+  if (a == 'toMenu') { stopMetro(); app = 'menu'; return draw(); }
+  if (a == 'prev') { page = Math.max(0, page - 1); return draw(); }
+  if (a == 'next') { page++; return draw(); }
+  if (a == 'hit') { score++; sfx.eat(); dx = 30 + Math.random() * 140; dy = 55 + Math.random() * 90; return draw(); }
+  if (a == 'tap') { if (over) { over = false; score = 0; by = 85; px = 200; } vy = -5.5; return; }
+  if (a == 'sL' && sdx == 0) { sdx = -1; sdy = 0; return; }
+  if (a == 'sR' && sdx == 0) { sdx = 1; sdy = 0; return; }
+  if (a == 'sU' && sdy == 0) { sdx = 0; sdy = -1; return; }
+  if (a == 'sD' && sdy == 0) { sdx = 0; sdy = 1; return; }
+  if (a == 'snkRst') { resetSnake(); return draw(); }
+  if (a == 'bL') { brPad = Math.max(15, brPad - 22); return draw(); }
+  if (a == 'bR') { brPad = Math.min(145, brPad + 22); return draw(); }
+  if (a == 'brkRst') { resetBricks(); return draw(); }
+  if (a == 'less') mins = Math.max(1, mins - 1);
+  else if (a == 'more') mins++;
+  else if (a == 'go') end = end ? 0 : Date.now() + mins * 60000;
+  else if (a == 'run') { if (sw) out = Date.now() - t0; else t0 = Date.now(); sw = !sw; }
+  else if (a == 'foc') { if (focEnd) focEnd = 0; else { focMode = 'কাজ'; focEnd = Date.now() + 25 * 60000; } }
+  else if (a == 'stnd') standEnd = standEnd ? 0 : Date.now() + 30 * 60000;
+  else if (a == 'alHp') { alH = (alH + 1) % 24; saveAlarm(); }
+  else if (a == 'alHm') { alH = (alH + 23) % 24; saveAlarm(); }
+  else if (a == 'alMp') { alM = (alM + 5) % 60; saveAlarm(); }
+  else if (a == 'alMm') { alM = (alM + 55) % 60; saveAlarm(); }
+  else if (a == 'alToggle') { alOn = !alOn; saveAlarm(); }
+  else if (a == 'alStop') { alRinging = false; alOn = false; saveAlarm(); app = ''; react('খুশি', 1); return; }
+  else if (a == 'slpToggle') {
+    if (sleepStart) {
+      const m = Math.max(1, Math.floor((Date.now() - sleepStart) / 60000));
+      lastSleep = Math.floor(m / 60) + ' ঘণ্টা ' + (m % 60) + ' মি.';
+      sleepStart = 0;
+      try { localStorage.setItem('tuntun_last_sleep', lastSleep); localStorage.setItem('tuntun_sleep_start', '0'); } catch (e) {}
+      sfx.happy();
+    } else {
+      sleepStart = Date.now();
+      try { localStorage.setItem('tuntun_sleep_start', sleepStart); } catch (e) {}
+      show('ঘুম');
+    }
+  }
+  else if (a == 'slpManual') { slpMode = 'manual'; }
+  else if (a == 'slpAuto') { slpMode = 'auto'; }
+  else if (a == 'slpAddDay') {
+    const t = prompt('দিনের ঘুমের সময় লিখুন (যেমন: দুপুর ২টা-৪টা, ২ ঘণ্টা):', slpDay === 'নেই' ? '' : slpDay);
+    if (t !== null && t.trim()) { slpDay = t.trim(); try { localStorage.setItem('tuntun_sleep_day', slpDay); } catch (e) {} sfx.happy(); }
+    slpMode = 'auto';
+  }
+  else if (a == 'slpAddNight') {
+    const t = prompt('রাতের ঘুমের সময় লিখুন (যেমন: রাত ১১টা-সকাল ৭টা, ৮ ঘণ্টা):', slpNight === 'নেই' ? '' : slpNight);
+    if (t !== null && t.trim()) { slpNight = t.trim(); try { localStorage.setItem('tuntun_sleep_night', slpNight); } catch (e) {} sfx.happy(); }
+    slpMode = 'auto';
+  }
+  else if (a == 'stLess') { stMins = Math.max(5, stMins - 5); stMode = 'ম্যানুয়াল'; }
+  else if (a == 'stMore') { stMins = Math.min(180, stMins + 5); stMode = 'ম্যানুয়াল'; }
+  else if (a == 'stGo') { stEnd = stEnd ? 0 : Date.now() + stMins * 60000; }
+  else if (a == 'stPomo') { stMins = 25; stMode = 'Pomodoro'; stEnd = Date.now() + 25 * 60000; }
+  else if (a == 'bpmL') { bpm = Math.max(40, bpm - 4); if (metroId) startMetro(); }
+  else if (a == 'bpmM') { bpm = Math.min(208, bpm + 4); if (metroId) startMetro(); }
+  else if (a == 'bpmT') { if (metroId) stopMetro(); else startMetro(); }
+  else if (a == 'weather' || a == 'wx') {
+    app = 'weather'; wx = 'লোড হচ্ছে...'; draw();
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=23.81&longitude=90.41&current=temperature_2m,relative_humidity_2m')
+      .then(r => r.json()).then(d => { wx = d.current.temperature_2m + '°C | আর্দ্রতা ' + d.current.relative_humidity_2m + '%'; draw(); })
+      .catch(() => { wx = 'নেটওয়ার্ক নেই'; draw(); });
+    return;
+  }
+  else if (a == 'battery') {
+    app = 'battery'; bat = 'দেখা হচ্ছে...'; draw();
+    if (navigator.getBattery) navigator.getBattery().then(b => { bat = Math.round(b.level * 100) + '%' + (b.charging ? ' (চার্জ হচ্ছে)' : ''); draw(); });
+    else bat = 'সাপোর্ট নেই';
+    return;
+  }
+  else {
+    if (a != app) out = '';
+    app = a;
+    if (a == 'dice') out = 1 + Math.random() * 6 | 0;
+    if (a == 'coin') out = pick(['হেড', 'টেল']);
+    if (a == 'watch') sw = 0;
+    if (a == 'catch' || a == 'flap') { score = 0; over = true; by = 85; px = 200; }
+    if (a == 'snake') resetSnake();
+    if (a == 'bricks') resetBricks();
+    if (a == 'breath') t1 = Date.now();
+  }
+  draw();
+};
+
+function shaken() {
+  const t = Date.now(); shakes = t - last < 4000 ? shakes + 1 : 1; last = t;
+  sfx.alert(); react(shakes > 2 ? 'অসুস্থ' : 'মাথা ঘোরা', -1);
+}
+$('shake').onclick = shaken;
+$('flip').onclick = () => react('বিভ্রান্ত', 0);
+$('lift').onclick = () => react('চমকানো', 1);
+$('sndBtn').onclick = () => {
+  soundOn = !soundOn;
+  $('sndBtn').textContent = soundOn ? '🔊 শব্দ: চালু' : '🔇 শব্দ: বন্ধ';
+  if (soundOn) sfx.happy();
+};
+
+function motion(ev) {
+  const a = ev.accelerationIncludingGravity; if (!a || a.x == null) return;
+  lvlX = Math.max(-28, Math.min(28, -a.x * 3)); lvlY = Math.max(-28, Math.min(28, a.y * 3));
+  if (app == 'bricks' && !over) brPad = Math.max(15, Math.min(145, 80 - a.x * 12));
+  if (app == 'level') { draw(); return; }
+  if (Date.now() - hit < 1400) return;
+  const f = Math.hypot(a.x, a.y, a.z);
+  if (f > 22) { hit = Date.now(); shaken(); }
+  else if (a.z < -7) { hit = Date.now(); react('বিভ্রান্ত', 0); }
+  else if (f > 13) { hit = Date.now(); react('চমকানো', 1); }
+}
+$('sensor').onclick = async () => {
+  try {
+    if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) await DeviceMotionEvent.requestPermission();
+    addEventListener('devicemotion', motion);
+    $('sensor').textContent = 'সেন্সর চালু ✓'; sfx.happy();
+  } catch (e) { $('sensor').textContent = 'সেন্সর পাওয়া যায়নি'; }
+};
+
+// স্মুথ অ্যানিমেশন লুপ (requestAnimationFrame - অপ্টিমাইজড)
+let lastUi = 0, lastFlap = 0, lastBricks = 0, lastBreath = 0;
+function loop(ts) {
+  if (app == 'snake' && !over && ts - snkTick > 160) {
+    snkTick = ts;
+    const h = { x: (snk[0].x + sdx + 16) % 16, y: (snk[0].y + sdy + 11) % 11 };
+    if (snk.some(s => s.x == h.x && s.y == h.y)) { over = true; sfx.hit(); }
+    else {
+      snk.unshift(h);
+      if (h.x == sfood.x && h.y == sfood.y) { score++; sfx.eat(); sfood = { x: Math.random() * 16 | 0, y: Math.random() * 11 | 0 }; }
+      else snk.pop();
+    }
+    draw();
+  }
+  if (app == 'bricks' && !over && ts - lastBricks > 35) {
+    lastBricks = ts;
+    brX += brVx * 1.6; brY += brVy * 1.6;
+    if (brX < 18 || brX > 182) { brVx = -brVx; sfx.hit(); }
+    if (brY < 30) { brVy = -brVy; sfx.hit(); }
+    if (brY > 132 && brY < 142 && brX >= brPad && brX <= brPad + 40) { brVy = -Math.abs(brVy); sfx.eat(); }
+    bricks.forEach(b => {
+      if (b.alive && brX > b.x && brX < b.x + 24 && brY > b.y && brY < b.y + 10) { b.alive = false; brVy = -brVy; score++; sfx.eat(); }
+    });
+    if (brY > 160) { over = true; sfx.alert(); }
+    draw();
+  }
+  if (app == 'flap' && !over && ts - lastFlap > 45) {
+    lastFlap = ts; vy += 0.9; by += vy; px -= 4.2;
+    if (px < 0) { px = 200; gap = 55 + Math.random() * 55; score++; sfx.eat(); }
+    if (by < 10 || by > 160 || (Math.abs(px - 55) < 14 && (by < gap - 24 || by > gap + 32))) {
+      over = true; sfx.alert(); navigator.vibrate && navigator.vibrate(100);
+    }
+    draw();
+  }
+  if (app == 'breath' && ts - lastBreath > 80) {
+    lastBreath = ts;
+    draw();
+  }
+  if (ts - lastUi > 1000) {
+    lastUi = ts;
+    if (end && Date.now() >= end) { end = 0; app = ''; sfx.alert(); react('উত্তেজিত', 1); }
+    if (focEnd && Date.now() >= focEnd) {
+      if (focMode == 'কাজ') { focMode = 'বিরতি'; focEnd = Date.now() + 5 * 60000; }
+      else { focMode = 'কাজ'; focEnd = 0; }
+      sfx.happy();
+    }
+    if (standEnd && Date.now() >= standEnd) { standEnd = 0; app = ''; sfx.alert(); react('উত্তেজিত', 1); }
+    if (stEnd && Date.now() >= stEnd) {
+      stEnd = 0; stTotal += stMins;
+      try { localStorage.setItem('tuntun_study_total', stTotal); } catch (e) {}
+      sfx.happy(); navigator.vibrate && navigator.vibrate([250, 100, 250]);
+      if (stMode === 'Pomodoro') { stMode = 'বিরতি'; stMins = 5; } else { stMode = 'ম্যানুয়াল'; }
+    }
+    const nowD = new Date();
+    if (alOn && !alRinging && nowD.getHours() === alH && nowD.getMinutes() === alM && nowD.getSeconds() === 0) {
+      alRinging = true; app = 'alarm'; draw();
+    }
+    if (alRinging) { sfx.alert(); navigator.vibrate && navigator.vibrate([250, 150, 250]); }
+    if (app == 'clock' || app == 'timer' || app == 'watch' || app == 'focus' || app == 'stand' || app == 'study' || app == 'sleep' || app == 'alarm') {
+      draw();
+    }
+  }
+  requestAnimationFrame(loop);
+}
+
+setInterval(() => { blink = true; if (!app) draw(); setTimeout(() => { blink = false; if (!app) draw(); }, 150); }, 3500);
+setInterval(() => { look = pick([-6, 0, 0, 6]); if (!app) draw(); }, 2200);
+
+window.onload = function () {
+  rest();
+  wake();
+  requestAnimationFrame(loop);
+};
+</script>
+</body>
+</html>
